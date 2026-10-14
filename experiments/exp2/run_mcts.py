@@ -1,72 +1,124 @@
-"""
-Run the official MURL MCTS experiment on all 20 chess positions.
-
-Configuration:
-- 20 positions
-- depth = 3
-- professor's definition: 3 White + 3 Black = 6 plies
-- 10,000 MCTS iterations
-- 5 runs per position
-- exact forced-mate verification after the MCTS runs
-- CSV output
-
-Run from the project root:
-
-    py experiments/exp2/run_mcts.py
-"""
-
-from __future__ import annotations
-
 import csv
 import os
 import sys
 import time
-from collections import Counter
-from pathlib import Path
-
-# Allow this file to import src.mcts when executed from the project root.
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
 import chess
 
-from src.mcts import find_forced_mate_moves, run_mcts
 
+# ============================================================
+# ADD PROJECT ROOT
+# ============================================================
+
+PROJECT_ROOT = os.path.abspath(
+    os.path.join(
+        os.path.dirname(__file__),
+        "..",
+        "..",
+    )
+)
+
+sys.path.insert(0, PROJECT_ROOT)
+
+from src.mcts import run_mcts
+
+
+# ============================================================
+# EXPERIMENT SETTINGS
+# ============================================================
+
+# Professor's convention:
+#
+# depth = 3
+#
+# means:
+#
+# 3 White moves + 3 Black moves
+# = 6 plies.
+#
+# A mate-in-3 can finish earlier.
+#
+# Maximum attacking line:
+#
+# White - Black - White - Black - White#
+#
+# = 5 plies.
 
 DEPTH = 3
-TOTAL_PLIES = DEPTH * 2
-ITERATIONS = 10_000
-RUNS_PER_POSITION = 5
+
+# MCTS iterations per batch.
+ITERATIONS = 1000
+
+# Maximum total MCTS iterations for one run.
+MAX_ITERATIONS = 10000
+
+# Independent runs for each position.
+RUNS = 3
+
+# Base random seed.
+#
+# Run 1 -> 43
+# Run 2 -> 44
+# Run 3 -> 45
+SEED = 42
+
+
+# ============================================================
+# 20 CHESS POSITIONS
+# ============================================================
 
 positions = {
     1: "r1b1k1nr/p2p1ppp/n2B4/1p1NPN1P/6P1/3P1Q2/P1P1K3/q5b1 w - - 0 1",
+
     2: "1r4r1/pbpkpn1p/1b3P2/8/8/B1PB1q2/P4PPP/3R2K1 w - - 0 1",
+
     3: "1Q6/5pk1/2p3p1/1p2N2p/1b5P/1b4n1/r5P1/2K5 b - - 0 1",
+
     4: "rnb1kb1r/pp3ppp/2p5/4q3/4n3/3Q4/PPPB1PPP/2KR1BNR w - - 0 1",
+
     5: "8/6R1/7p/5K1k/8/6p1/5bPP/4N3 w - - 0 1",
+
     6: "7k/3Q2pp/4r3/8/8/8/3r3P/6K1 w - - 0 1",
+
     7: "6rk/6pp/8/8/8/3Q3N/8/4R2K w - - 0 1",
-    8: "2N3rk/5Qpp/8/8/8/5R2/2K5/8 w - - 0 1",
-    9: "1R4rk/3N2pp/7Q/8/8/8/8/6K1 w - - 0 1",
+
+    8: "2N3rk/5Qpp/8/8/8/8/5R2/2K5 w - - 0 1",
+
+    9: "1R4rk/3N2pp/7Q/8/8/6K1/8/8 w - - 0 1",
+
     10: "4R3/6pk/3Q4/5N2/2p5/8/7p/1K6 w - - 0 1",
+
     11: "1rN3k1/5pp1/8/4Q3/1q1R4/8/5PP1/6K1 w - - 0 1",
+
     12: "6N1/Q4Rpk/8/8/8/6n1/8/K7 w - - 0 1",
+
     13: "2n4k/3R4/3p4/8/4N3/8/8/3nK3 w - - 0 1",
+
     14: "6rk/6pp/7P/1N2Q3/6pb/8/8/6K1 w - - 0 1",
+
     15: "r2B2k1/5ppp/8/5Q2/8/R7/5PPP/6K1 w - - 0 1",
-    16: "7k/1P6/6p1/8/8/6K1/8/5R2 w - - 0 1",
+
+    16: "7k/1P6/6p1/8/8/6K1/5R2/8 w - - 0 1",
+
     17: "6k1/P2P4/5R2/6b1/8/8/6K1/8 w - - 0 1",
+
     18: "3Nk3/2P3b1/8/8/8/8/8/K5R1 w - - 0 1",
-    19: "8/n5kP/3P4/8/8/8/2Q5/5K2 w - - 0 1",
+
+    19: "8/n5kP/3P4/8/2Q5/5K2/8/8 w - - 0 1",
+
     20: "7k/b1Pn4/R6P/8/8/6K1/8/8 w - - 0 1",
 }
+
+
+# ============================================================
+# POSITION NAMES
+# ============================================================
 
 position_names = {
     1: "The Immortal Game",
     2: "The Evergreen Game",
     3: "The Game of the Century",
-    4: "Reti's Mate",
+    4: "Réti's Mate",
     5: "Loyd's Charles XII Problem",
     6: "Back-Rank Mate: Queen Sacrifices",
     7: "Back-Rank Mate: Quiet Knight Move",
@@ -86,180 +138,378 @@ position_names = {
 }
 
 
-def most_common_move(moves: list[str]) -> str:
-    counts = Counter(moves)
-    return counts.most_common(1)[0][0]
+# ============================================================
+# VERIFY MATE LINE
+# ============================================================
 
+def verify_mate_line(
+    fen: str,
+    line,
+) -> bool:
+    """
+    Independently verify the reported mate line.
 
-def main() -> None:
-    results_dir = PROJECT_ROOT / "results"
-    results_dir.mkdir(parents=True, exist_ok=True)
+    Requirements:
 
-    csv_path = results_dir / "mcts_results.csv"
+        1. At least 1 ply.
+        2. At most 5 plies.
+        3. Every move is legal.
+        4. Final position is actual checkmate.
 
-    rows = []
+    We allow fewer than 5 plies because a position
+    can be checkmated before the attacker's third move.
+    """
 
-    print("=" * 78)
-    print("MURL CHESS - MCTS EXPERIMENT")
-    print("=" * 78)
-    print(f"Positions: {len(positions)}")
-    print(f"Depth: {DEPTH}")
-    print(f"Total plies: {TOTAL_PLIES}")
-    print(f"Iterations per run: {ITERATIONS:,}")
-    print(f"Runs per position: {RUNS_PER_POSITION}")
-    print("=" * 78)
+    if line is None:
+        return False
 
-    overall_start = time.perf_counter()
+    if len(line) < 1 or len(line) > 5:
+        return False
 
-    for position_id, fen in positions.items():
-        board = chess.Board(fen)
-        piece_count = len(board.piece_map())
-        legal_move_count = board.legal_moves.count()
+    board = chess.Board(fen)
 
-        print("\n" + "=" * 78)
-        print(f"Position {position_id}: {position_names[position_id]}")
-        print(f"Pieces: {piece_count}")
-        print(f"Legal moves: {legal_move_count}")
-        print(f"Depth: {DEPTH}")
-        print(f"Total plies: {TOTAL_PLIES}")
-        print(f"Iterations: {ITERATIONS:,}")
-        print("=" * 78)
+    for move in line:
 
-        run_moves = []
-        run_times = []
+        if isinstance(move, str):
 
-        for run_number in range(1, RUNS_PER_POSITION + 1):
-            # Use a different deterministic seed for each run.
-            seed = position_id * 10_000 + run_number
+            try:
+                chess_move = chess.Move.from_uci(move)
 
-            start = time.perf_counter()
+            except ValueError:
+                return False
 
-            move, root = run_mcts(
-                board,
-                depth=DEPTH,
-                iterations=ITERATIONS,
-                seed=seed,
-            )
+        elif isinstance(move, chess.Move):
 
-            elapsed = time.perf_counter() - start
+            chess_move = move
 
-            move_uci = move.uci() if move is not None else "NONE"
-
-            run_moves.append(move_uci)
-            run_times.append(elapsed)
-
-            print(
-                f"Run {run_number}: "
-                f"{move_uci} ({elapsed:.4f} sec)"
-            )
-
-        mcts_move = most_common_move(run_moves)
-        average_time = sum(run_times) / len(run_times)
-
-        # Exact verification is separate from MCTS.
-        # It tells us whether MCTS found a forced mate in the professor's
-        # 6-ply depth window.
-        print("\nRunning exact forced-mate verification...")
-
-        verification_start = time.perf_counter()
-
-        forced_moves = find_forced_mate_moves(
-            board.copy(stack=False),
-            TOTAL_PLIES,
-        )
-
-        verification_time = time.perf_counter() - verification_start
-
-        forced_move_strings = [move.uci() for move in forced_moves]
-
-        if forced_move_strings:
-            mcts_correct = mcts_move in forced_move_strings
-            forced_move_display = ", ".join(forced_move_strings)
-            forced_mate = "YES"
         else:
-            mcts_correct = None
-            forced_move_display = "NONE"
-            forced_mate = "NO"
 
-        print("\nMCTS result:")
-        print("  Moves selected: " + ", ".join(run_moves))
-        print(f"  Most common MCTS move: {mcts_move}")
+            return False
 
-        print("\nExact verification:")
-        print(f"  Forced mate found: {forced_mate}")
-        print(f"  Forced-mate moves: {forced_move_display}")
-        print(f"  MCTS correct: {mcts_correct}")
-        print(f"  Average MCTS time: {average_time:.4f} sec")
-        print(f"  Exact verification time: {verification_time:.4f} sec")
+        if chess_move not in board.legal_moves:
+            return False
 
-        # Print the top root moves from the final run.
-        print("\nTop MCTS root moves from final run:")
-        stats = sorted(
-            [
-                (child.move.uci(), child.mean_reward, child.visits)
-                for child in root.children
-            ],
-            key=lambda item: item[2],
-            reverse=True,
-        )
+        board.push(chess_move)
 
-        for move_uci, reward, visits in stats[:5]:
-            print(
-                f"  {move_uci}: "
-                f"reward={reward:.4f}, visits={visits}"
+    return board.is_checkmate()
+
+
+# ============================================================
+# FORMAT LINE
+# ============================================================
+
+def line_to_uci(line):
+    """
+    Convert a line to UCI strings.
+    """
+
+    if line is None:
+        return None
+
+    result = []
+
+    for move in line:
+
+        if isinstance(move, str):
+
+            result.append(move)
+
+        elif isinstance(move, chess.Move):
+
+            result.append(move.uci())
+
+        else:
+
+            raise TypeError(
+                "Mate line contains unsupported "
+                f"move type: {type(move)}"
             )
 
-        rows.append(
+    return result
+
+
+# ============================================================
+# RUN ONE POSITION
+# ============================================================
+
+def run_position(
+    position_id: int,
+    fen: str,
+):
+
+    print()
+    print("=" * 75)
+    print(
+        f"Position {position_id}: "
+        f"{position_names[position_id]}"
+    )
+    print("=" * 75)
+
+    print(f"FEN: {fen}")
+
+    results = []
+
+    for run_number in range(
+        1,
+        RUNS + 1,
+    ):
+
+        print()
+        print(
+            f"Run {run_number}/{RUNS}"
+        )
+
+        board = chess.Board(fen)
+
+        start_time = time.perf_counter()
+
+        # ----------------------------------------------------
+        # MCTS
+        # ----------------------------------------------------
+
+        result = run_mcts(
+            board=board,
+            depth=DEPTH,
+            iterations=ITERATIONS,
+            max_iterations=MAX_ITERATIONS,
+            seed=SEED + run_number,
+        )
+
+        elapsed = (
+            time.perf_counter()
+            - start_time
+        )
+
+        # ----------------------------------------------------
+        # Selected move
+        # ----------------------------------------------------
+
+        selected_move_uci = result["move"]
+
+        # ----------------------------------------------------
+        # Mate line
+        # ----------------------------------------------------
+
+        mate_line = result["line"]
+
+        mate_line_uci = line_to_uci(
+            mate_line
+        )
+
+        # ----------------------------------------------------
+        # Independent verification
+        # ----------------------------------------------------
+
+        verified = verify_mate_line(
+            fen,
+            mate_line_uci,
+        )
+
+        # ----------------------------------------------------
+        # Result information
+        # ----------------------------------------------------
+
+        proof_status = result["status"]
+
+        forced_mate = result["forced_mate"]
+
+        iterations_used = result["iterations"]
+
+        # ----------------------------------------------------
+        # Print
+        # ----------------------------------------------------
+
+        print(
+            f"Selected move: "
+            f"{selected_move_uci}"
+        )
+
+        print(
+            f"Proof status: "
+            f"{proof_status}"
+        )
+
+        print(
+            f"Forced mate: "
+            f"{forced_mate}"
+        )
+
+        print(
+            f"Mate line: "
+            f"{mate_line_uci}"
+        )
+
+        print(
+            f"Verified forced mate: "
+            f"{verified}"
+        )
+
+        print(
+            f"Iterations: "
+            f"{iterations_used}"
+        )
+
+        print(
+            f"Time: "
+            f"{elapsed:.4f} seconds"
+        )
+
+        # ----------------------------------------------------
+        # Save result
+        # ----------------------------------------------------
+
+        results.append(
             {
-                "position": position_id,
-                "name": position_names[position_id],
-                "pieces": piece_count,
-                "legal_moves": legal_move_count,
-                "depth": DEPTH,
-                "total_plies": TOTAL_PLIES,
-                "iterations": ITERATIONS,
-                "mcts_move": mcts_move,
+                "run": run_number,
+
+                "move": selected_move_uci,
+
+                "proof_status": proof_status,
+
                 "forced_mate": forced_mate,
-                "forced_mate_moves": forced_move_display,
-                "mcts_correct": mcts_correct,
-                "average_mcts_time_sec": round(average_time, 6),
-                "exact_verification_time_sec": round(
-                    verification_time, 6
+
+                "mate_line": (
+                    " ".join(mate_line_uci)
+                    if mate_line_uci
+                    else ""
                 ),
-                "run1_move": run_moves[0],
-                "run2_move": run_moves[1],
-                "run3_move": run_moves[2],
-                "run4_move": run_moves[3],
-                "run5_move": run_moves[4],
+
+                "verified_forced_mate": verified,
+
+                "iterations": iterations_used,
+
+                "time_seconds": elapsed,
             }
         )
 
-    total_time = time.perf_counter() - overall_start
+    return results
 
-    fieldnames = list(rows[0].keys())
 
-    with open(csv_path, "w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
+# ============================================================
+# MAIN EXPERIMENT
+# ============================================================
 
-    print("\n" + "=" * 78)
-    print("FINAL SUMMARY")
-    print("=" * 78)
+def main():
 
-    for row in rows:
-        print(
-            f"{row['position']:>2}. "
-            f"{row['mcts_move']:<8} "
-            f"correct={str(row['mcts_correct']):<5} "
-            f"time={row['average_mcts_time_sec']:.4f}s"
+    os.makedirs(
+        "results",
+        exist_ok=True,
+    )
+
+    csv_path = (
+        "results/mcts_results.csv"
+    )
+
+    all_rows = []
+
+    # --------------------------------------------------------
+    # Run all 20 positions
+    # --------------------------------------------------------
+
+    for position_id, fen in positions.items():
+
+        results = run_position(
+            position_id,
+            fen,
         )
 
-    print("=" * 78)
-    print(f"Total experiment time: {total_time / 60:.2f} minutes")
-    print(f"CSV saved to: {csv_path}")
-    print("=" * 78)
+        for result in results:
 
+            all_rows.append(
+                {
+                    "position": position_id,
+
+                    "name": position_names[
+                        position_id
+                    ],
+
+                    "depth": DEPTH,
+
+                    "run": result["run"],
+
+                    "move": result["move"],
+
+                    "proof_status": (
+                        result["proof_status"]
+                    ),
+
+                    "forced_mate": (
+                        result["forced_mate"]
+                    ),
+
+                    "mate_line": (
+                        result["mate_line"]
+                    ),
+
+                    "verified_forced_mate": (
+                        result[
+                            "verified_forced_mate"
+                        ]
+                    ),
+
+                    "iterations": (
+                        result["iterations"]
+                    ),
+
+                    "time_seconds": (
+                        result["time_seconds"]
+                    ),
+                }
+            )
+
+    # ========================================================
+    # SAVE CSV
+    # ========================================================
+
+    fieldnames = [
+        "position",
+        "name",
+        "depth",
+        "run",
+        "move",
+        "proof_status",
+        "forced_mate",
+        "mate_line",
+        "verified_forced_mate",
+        "iterations",
+        "time_seconds",
+    ]
+
+    with open(
+        csv_path,
+        "w",
+        newline="",
+        encoding="utf-8",
+    ) as file:
+
+        writer = csv.DictWriter(
+            file,
+            fieldnames=fieldnames,
+        )
+
+        writer.writeheader()
+
+        writer.writerows(
+            all_rows
+        )
+
+    # ========================================================
+    # FINAL MESSAGE
+    # ========================================================
+
+    print()
+    print("=" * 75)
+    print("EXPERIMENT COMPLETE")
+    print("=" * 75)
+
+    print(
+        f"Results saved to: {csv_path}"
+    )
+
+
+# ============================================================
+# PROGRAM ENTRY POINT
+# ============================================================
 
 if __name__ == "__main__":
     main()

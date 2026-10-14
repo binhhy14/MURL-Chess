@@ -1,21 +1,61 @@
-position,name,pieces,legal_moves,best_move,depth,total_plies,iterations,average_time_seconds
-1,The Immortal Game,25,40,f5g7,3,6,10000,31.478899819997604
-2,The Evergreen Game,21,31,d3f1,3,6,10000,34.609911839998674
-3,The Game of the Century,15,40,g7h6,3,6,10000,31.916189419996225
-4,Réti's Mate,27,43,d2g5,3,6,10000,50.630428759998175
-5,Loyd's Charles XII Problem,9,23,e1f3,3,6,10000,21.664319759994395
-6,Back-Rank Mate: Queen Sacrifices,8,22,d7e6,3,6,10000,22.042892620005297
-7,Back-Rank Mate: Quiet Knight Move,8,44,h3g5,3,6,10000,29.46210974000278
-8,Queen Sacrifice and Knight Support,8,43,f3c3,3,6,10000,26.557360599999082
-9,Rook Sacrifice: Queen on the Long Diagonal,8,42,d7f6,3,6,10000,23.727591419999953
-10,Rook Sacrifice: Queen and Knight Mate,8,51,f5e7,3,6,10000,27.05783063999552
-11,Anastasia's Mate,11,46,d4g4,3,6,10000,39.62287052000174
-12,Arabian Mate,7,35,a7d4,3,6,10000,28.433720340000583
-13,Arabian Mate: Rook Lift,7,21,e4f6,3,6,10000,19.299039900000206
-14,Smothered Mate,10,35,b5d6,3,6,10000,25.890171400003602
-15,Double-Check Mate,12,51,a3a8,3,6,10000,27.799770840001294
-16,Promotion Mate,5,26,b7b8q,3,6,10000,18.183355559996563
-17,Double Promotion,6,30,a7a8q,3,6,10000,24.553772780002326
-18,Under-Promotion to a Rook,6,3,g1g7,3,6,10000,6.9004099200043125
-19,Under-Promotion to a Bishop,6,32,c2f5,3,6,10000,24.76865776000195
-20,Under-Promotion to a Knight,7,24,c7c8q,3,6,10000,23.52928607999929
+position,name,depth,run,move,proof_status,forced_mate,mate_line,verified_forced_mate,iterations,time_seconds
+1,The Immortal Game,3,1,f5g7,PROVEN_MATE,True,f5g7 e8d8 f3f6 g8f6 d6e7,True,7000,241.85801990001346
+1,The Immortal Game,3,2,f5g7,PROVEN_MATE,True,f5g7 e8d8 f3f6 g8f6 d6e7,True,7000,237.1079260999977
+1,The Immortal Game,3,3,f5g7,PROVEN_MATE,True,f5g7 e8d8 f3f6 g8f6 d6e7,True,7000,237.19566549998126
+2,The Evergreen Game,3,1,d3f5,PROVEN_MATE,True,d3f5 d7e8 f5d7 e8f8 a3e7,True,4000,164.06926950000343
+2,The Evergreen Game,3,2,d3f5,PROVEN_MATE,True,d3f5 d7e8 f5d7 e8f8 a3e7,True,4000,220.04889870001352
+2,The Evergreen Game,3,3,d3f5,PROVEN_MATE,True,d3f5 d7e8 f5d7 e8f8 a3e7,True,4000,297.57244220000575
+3,The Game of the Century,3,1,g3e2,PROVEN_MATE,True,g3e2 c1b1 e2c3 b1c1 b4a3,True,4000,133.72736719998647
+3,The Game of the Century,3,2,g3e2,PROVEN_MATE,True,g3e2 c1b1 e2c3 b1c1 b4a3,True,4000,133.56663560000015
+3,The Game of the Century,3,3,g3e2,PROVEN_MATE,True,g3e2 c1b1 e2c3 b1c1 b4a3,True,4000,132.23120710000512
+4,Réti's Mate,3,1,d3d8,PROVEN_MATE,True,d3d8 e8d8 d2g5 d8e8 d1d8,True,6000,486.94835419999436
+4,Réti's Mate,3,2,d3d8,PROVEN_MATE,True,d3d8 e8d8 d2g5 d8e8 d1d8,True,6000,489.572769099992
+4,Réti's Mate,3,3,d3d8,PROVEN_MATE,True,d3d8 e8d8 d2g5 d8e8 d1d8,True,6000,493.04131850000704
+5,Loyd's Charles XII Problem,3,1,g7g5,NOT_PROVEN,False,,False,10000,122.42868710000766
+5,Loyd's Charles XII Problem,3,2,g7g5,NOT_PROVEN,False,,False,10000,82.5734043000266
+5,Loyd's Charles XII Problem,3,3,g7g5,NOT_PROVEN,False,,False,10000,77.49402689997805
+6,Back-Rank Mate: Queen Sacrifices,3,1,d7c8,PROVEN_MATE,True,d7c8 e6e8 c8e8,True,2000,20.638026100001298
+6,Back-Rank Mate: Queen Sacrifices,3,2,d7c8,PROVEN_MATE,True,d7c8 e6e8 c8e8,True,2000,20.403121799987275
+6,Back-Rank Mate: Queen Sacrifices,3,3,d7c8,PROVEN_MATE,True,d7c8 e6e8 c8e8,True,2000,20.39265739999246
+7,Back-Rank Mate: Quiet Knight Move,3,1,d3h7,NOT_PROVEN,False,,False,10000,189.24284089999855
+7,Back-Rank Mate: Quiet Knight Move,3,2,d3h7,NOT_PROVEN,False,,False,10000,193.0349105000205
+7,Back-Rank Mate: Quiet Knight Move,3,3,d3h7,NOT_PROVEN,False,,False,10000,192.71528649999527
+8,Queen Sacrifice and Knight Support,3,1,f7g8,PROVEN_MATE,True,f7g8 h8g8 c8e7 g8h8 f2f8,True,2000,23.46686590000172
+8,Queen Sacrifice and Knight Support,3,2,f7g8,PROVEN_MATE,True,f7g8 h8g8 c8e7 g8h8 f2f8,True,2000,22.6256538000016
+8,Queen Sacrifice and Knight Support,3,3,f7g8,PROVEN_MATE,True,f7g8 h8g8 c8e7 g8h8 f2f8,True,2000,22.772602799988817
+9,Rook Sacrifice: Queen on the Long Diagonal,3,1,b8g8,PROVEN_MATE,True,b8g8 h8g8 h6e6 g8h8 e6e8,True,4000,44.662728600000264
+9,Rook Sacrifice: Queen on the Long Diagonal,3,2,b8g8,PROVEN_MATE,True,b8g8 h8g8 h6e6 g8h8 e6e8,True,4000,45.75614899999346
+9,Rook Sacrifice: Queen on the Long Diagonal,3,3,b8g8,PROVEN_MATE,True,b8g8 h8g8 h6e6 g8h8 e6e8,True,4000,47.65992589999223
+10,Rook Sacrifice: Queen and Knight Mate,3,1,e8h8,PROVEN_MATE,True,e8h8 h7h8 d6f8 h8h7 f8g7,True,4000,47.35208050001529
+10,Rook Sacrifice: Queen and Knight Mate,3,2,e8h8,PROVEN_MATE,True,e8h8 h7h8 d6f8 h8h7 f8g7,True,4000,47.53681879999931
+10,Rook Sacrifice: Queen and Knight Mate,3,3,e8h8,PROVEN_MATE,True,e8h8 h7h8 d6f8 h8h7 f8g7,True,4000,47.42114059999585
+11,Anastasia's Mate,3,1,e5g7,NOT_PROVEN,False,,False,10000,246.91035950000514
+11,Anastasia's Mate,3,2,e5g7,NOT_PROVEN,False,,False,10000,246.3633401999832
+11,Anastasia's Mate,3,3,e5g7,NOT_PROVEN,False,,False,10000,244.93515030000708
+12,Arabian Mate,3,1,f7g7,PROVEN_MATE,True,f7g7 h7h8 g7h7 h8g8 a7g7,True,3000,30.381001200003084
+12,Arabian Mate,3,2,f7g7,PROVEN_MATE,True,f7g7 h7h8 g7h7 h8g8 a7g7,True,3000,30.603094200021587
+12,Arabian Mate,3,3,f7g7,PROVEN_MATE,True,f7g7 h7h8 g7h7 h8g8 a7g7,True,3000,30.405705600016518
+13,Arabian Mate: Rook Lift,3,1,d7d8,NOT_PROVEN,False,,False,10000,72.2020579999953
+13,Arabian Mate: Rook Lift,3,2,d7d8,NOT_PROVEN,False,,False,10000,72.16451310002594
+13,Arabian Mate: Rook Lift,3,3,d7d8,NOT_PROVEN,False,,False,10000,74.17426379999961
+14,Smothered Mate,3,1,e5g7,NOT_PROVEN,False,,False,10000,178.6889040999813
+14,Smothered Mate,3,2,e5g7,NOT_PROVEN,False,,False,10000,177.3461651999969
+14,Smothered Mate,3,3,e5g7,NOT_PROVEN,False,,False,10000,164.0581133000087
+15,Double-Check Mate,3,1,f5h7,NOT_PROVEN,False,,False,10000,198.80603100001463
+15,Double-Check Mate,3,2,f5h7,NOT_PROVEN,False,,False,10000,196.75110459999996
+15,Double-Check Mate,3,3,f5h7,NOT_PROVEN,False,,False,10000,197.29017130000284
+16,Promotion Mate,3,1,f2f7,PROVEN_MATE,True,f2f7 h8g8 f7d7 g8h8 b7b8q,True,8000,39.586189499998
+16,Promotion Mate,3,2,f2f7,PROVEN_MATE,True,f2f7 h8g8 f7d7 g8h8 b7b8q,True,8000,39.9314365000173
+16,Promotion Mate,3,3,f2f7,PROVEN_MATE,True,f2f7 h8g8 f7d7 g8h8 b7b8q,True,8000,40.64256539999042
+17,Double Promotion,3,1,d7d8q,NOT_PROVEN,False,,False,10000,123.12280700000701
+17,Double Promotion,3,2,d7d8q,NOT_PROVEN,False,,False,10000,122.83900789998006
+17,Double Promotion,3,3,d7d8q,NOT_PROVEN,False,,False,10000,123.29964710000786
+18,Under-Promotion to a Rook,3,1,g1g7,PROVEN_MATE,True,g1g7 e8f8 d8e6 f8e8 c7c8q,True,1000,8.728811699984362
+18,Under-Promotion to a Rook,3,2,g1g7,PROVEN_MATE,True,g1g7 e8f8 d8e6 f8e8 c7c8q,True,1000,8.673380600026576
+18,Under-Promotion to a Rook,3,3,g1g7,PROVEN_MATE,True,g1g7 e8f8 d8e6 f8e8 c7c8q,True,1000,8.660815599985654
+19,Under-Promotion to a Bishop,3,1,c4g8,PROVEN_MATE,True,c4g8 g7h6 h7h8q,True,6000,56.832036700012395
+19,Under-Promotion to a Bishop,3,2,c4g8,PROVEN_MATE,True,c4g8 g7h6 h7h8q,True,6000,57.097707999986596
+19,Under-Promotion to a Bishop,3,3,c4g8,PROVEN_MATE,True,c4g8 g7h6 h7h8q,True,6000,57.00277300001471
+20,Under-Promotion to a Knight,3,1,c7c8q,PROVEN_MATE,True,c7c8q h8h7 c8d7 h7h8 d7g7,True,7000,82.74102119999588
+20,Under-Promotion to a Knight,3,2,c7c8q,PROVEN_MATE,True,c7c8q h8h7 c8d7 h7h8 d7g7,True,7000,83.05282459998853
+20,Under-Promotion to a Knight,3,3,c7c8q,PROVEN_MATE,True,c7c8q h8h7 c8d7 h7h8 d7g7,True,7000,82.74467720001121

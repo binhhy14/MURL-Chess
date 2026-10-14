@@ -1,539 +1,1583 @@
-"""
-MCTS for the MURL chess project.
-
-The search is Monte Carlo Tree Search, not full-width Minimax.
-
-Main improvements for tactical chess positions:
-1. UCT selection with opponent-aware exploitation.
-2. Tactical rollout policy:
-   checkmate -> promotion -> check -> capture -> safe move -> random move.
-3. Rollouts avoid obvious one-move checkmates when possible.
-4. Terminal checkmate gets the strongest possible reward.
-5. Non-terminal leaf positions use a small material/check heuristic.
-6. Move ordering expands tactical moves early.
-7. Exact forced-mate search is kept separate and is used ONLY to evaluate
-   whether the MCTS result was correct.
-
-References:
-- Browne et al. (2012), "A Survey of Monte Carlo Tree Search Methods"
-- Kocsis and Szepesvári (2006), "Bandit Based Monte-Carlo Planning"
-- python-chess documentation: https://python-chess.readthedocs.io/
-- No external MCTS implementation was copied.
-"""
-
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import math
 import random
-from dataclasses import dataclass, field
 from typing import Optional
 
 import chess
 
 
-WHITE_WIN = 1.0
-DRAW = 0.0
-BLACK_WIN = -1.0
+# ============================================================
+# CONSTANTS
+# ============================================================
 
-PIECE_VALUES = {
-    chess.PAWN: 1.0,
-    chess.KNIGHT: 3.0,
-    chess.BISHOP: 3.0,
-    chess.ROOK: 5.0,
-    chess.QUEEN: 9.0,
-    chess.KING: 0.0,
+MATE_VALUE = 1.0
+
+PROVEN_MATE = "PROVEN_MATE"
+REFUTED = "REFUTED"
+NOT_PROVEN = "NOT_PROVEN"
+
+MATERIAL_VALUES = {
+    chess.PAWN: 1,
+    chess.KNIGHT: 3,
+    chess.BISHOP: 3,
+    chess.ROOK: 5,
+    chess.QUEEN: 9,
+    chess.KING: 0,
 }
 
 
+# ============================================================
+# BOARD EVALUATION
+# ============================================================
+
 def material_score(board: chess.Board) -> float:
-    """Positive means White has more material."""
-    score = 0.0
+    """
+    Material score from White's perspective.
 
-    for piece_type, value in PIECE_VALUES.items():
-        score += len(board.pieces(piece_type, chess.WHITE)) * value
-        score -= len(board.pieces(piece_type, chess.BLACK)) * value
+    Positive = White has more material.
+    Negative = Black has more material.
+    """
 
-    return score
+    score = 0
+
+    for piece_type, value in MATERIAL_VALUES.items():
+        score += (
+            len(board.pieces(piece_type, chess.WHITE))
+            * value
+        )
+
+        score -= (
+            len(board.pieces(piece_type, chess.BLACK))
+            * value
+        )
+
+    return float(score)
 
 
-def immediate_checkmate(board: chess.Board) -> Optional[chess.Move]:
-    """Return a move that checkmates immediately, if one exists."""
-    for move in board.legal_moves:
-        board.push(move)
-        is_mate = board.is_checkmate()
-        board.pop()
+def terminal_value(
+    board: chess.Board,
+    attacker: chess.Color,
+) -> Optional[float]:
+    """
+    Return terminal result from attacker's perspective.
 
-        if is_mate:
-            return move
+    +1 = attacker checkmates
+    -1 = attacker gets checkmated
+     0 = draw
+    None = game continues
+    """
+
+    if board.is_checkmate():
+
+        # The side NOT to move delivered checkmate.
+        if board.turn != attacker:
+            return MATE_VALUE
+
+        return -MATE_VALUE
+
+    if board.is_stalemate():
+        return 0.0
+
+    if board.is_insufficient_material():
+        return 0.0
+
+    if board.is_fivefold_repetition():
+        return 0.0
+
+    if board.is_seventyfive_moves():
+        return 0.0
 
     return None
 
 
-def move_priority(board: chess.Board, move: chess.Move) -> float:
-    """
-    Tactical ordering score.
+# ============================================================
+# TACTICAL HELPERS
+# ============================================================
 
-    This does NOT decide the final move. It only makes MCTS examine
-    promising tactical moves earlier.
+def gives_check(
+    board: chess.Board,
+    move: chess.Move,
+) -> bool:
     """
+    Check whether a move gives check.
+    """
+
+    board.push(move)
+    result = board.is_check()
+    board.pop()
+
+    return result
+
+
+def gives_checkmate(
+    board: chess.Board,
+    move: chess.Move,
+    attacker: chess.Color,
+) -> bool:
+    """
+    Check whether a move immediately checkmates
+    the opponent.
+    """
+
+    board.push(move)
+
+    result = (
+        board.is_checkmate()
+        and board.turn != attacker
+    )
+
+    board.pop()
+
+    return result
+
+
+def immediate_mate_moves(
+    board: chess.Board,
+    attacker: chess.Color,
+) -> list[chess.Move]:
+    """
+    Return all moves that immediately checkmate
+    the opponent.
+    """
+
+    mates = []
+
+    for move in board.legal_moves:
+
+        board.push(move)
+
+        is_mate = (
+            board.is_checkmate()
+            and board.turn != attacker
+        )
+
+        board.pop()
+
+        if is_mate:
+            mates.append(move)
+
+    return mates
+
+
+# ============================================================
+# MOVE ORDERING
+# ============================================================
+
+def move_priority(
+    board: chess.Board,
+    move: chess.Move,
+) -> float:
+    """
+    Tactical move ordering.
+
+    This does NOT decide the final move.
+
+    It only determines which legal moves MCTS
+    explores first.
+    """
+
     score = 0.0
 
-    # Promotions are very important in the supplied test positions.
+    # --------------------------------------------------------
+    # Captures
+    # --------------------------------------------------------
+
+    if board.is_capture(move):
+
+        score += 5.0
+
+        captured_piece = board.piece_at(
+            move.to_square
+        )
+
+        if captured_piece is not None:
+
+            score += MATERIAL_VALUES.get(
+                captured_piece.piece_type,
+                0,
+            )
+
+    # --------------------------------------------------------
+    # Promotions
+    # --------------------------------------------------------
+
     if move.promotion is not None:
+
+        score += 8.0
+
+        if move.promotion == chess.QUEEN:
+            score += 3.0
+
+    # --------------------------------------------------------
+    # Check / checkmate
+    # --------------------------------------------------------
+
+    board.push(move)
+
+    if board.is_check():
+        score += 10.0
+
+    if board.is_checkmate():
         score += 1000.0
 
-    # Captures deserve early attention.
-    if board.is_capture(move):
-        score += 100.0
-
-        captured_piece = board.piece_at(move.to_square)
-        if captured_piece is not None:
-            score += PIECE_VALUES[captured_piece.piece_type] * 10.0
-
-    # Checks are usually critical in mate problems.
-    if board.gives_check(move):
-        score += 300.0
-
-    # Prefer moves that immediately win material.
-    piece = board.piece_at(move.from_square)
-    if piece is not None:
-        score += PIECE_VALUES[piece.piece_type] * 0.01
+    board.pop()
 
     return score
 
 
-def ordered_moves(board: chess.Board) -> list[chess.Move]:
-    """Return legal moves with tactical moves first."""
+def ordered_moves(
+    board: chess.Board,
+) -> list[chess.Move]:
+    """
+    Return legal moves from most tactical
+    to least tactical.
+    """
+
     moves = list(board.legal_moves)
-    moves.sort(key=lambda m: move_priority(board, m), reverse=True)
+
+    moves.sort(
+        key=lambda move: move_priority(
+            board,
+            move,
+        ),
+        reverse=True,
+    )
+
     return moves
 
 
-def has_immediate_mate(board: chess.Board) -> bool:
-    return immediate_checkmate(board) is not None
-
+# ============================================================
+# ROLLOUT MOVE SELECTION
+# ============================================================
 
 def choose_rollout_move(
     board: chess.Board,
-    rng: random.Random,
+    attacker: chess.Color,
 ) -> chess.Move:
     """
-    Tactical rollout policy.
+    Choose a move during simulation.
 
-    Instead of choosing every move uniformly at random:
-      1. take mate in one if available;
-      2. prefer promotions;
-      3. prefer checks;
-      4. prefer captures;
-      5. avoid moves that allow an immediate opponent mate when possible;
-      6. otherwise choose randomly from a small weighted candidate set.
+    This is still a rollout, NOT Minimax.
+
+    Attacker:
+        prefers checks, captures, promotions,
+        and especially immediate mate.
+
+    Defender:
+        prefers captures, checks, and moves that
+        remove immediate mating threats.
     """
+
     legal_moves = list(board.legal_moves)
 
-    # 1. Never miss a mate in one.
-    mate_move = immediate_checkmate(board)
-    if mate_move is not None:
-        return mate_move
-
-    # Classify moves.
-    tactical = []
-    safe_moves = []
-
-    for move in legal_moves:
-        board.push(move)
-
-        # If this move allows the opponent to mate immediately,
-        # mark it as dangerous.
-        opponent_can_mate = has_immediate_mate(board)
-
-        board.pop()
-
-        if not opponent_can_mate:
-            safe_moves.append(move)
-
-        if (
-            move.promotion is not None
-            or board.gives_check(move)
-            or board.is_capture(move)
-        ):
-            if not opponent_can_mate:
-                tactical.append(move)
-
-    # 2-4. Prefer safe tactical moves.
-    if tactical:
-        return max(
-            tactical,
-            key=lambda m: move_priority(board, m) + rng.random() * 5.0,
+    if not legal_moves:
+        raise ValueError(
+            "No legal moves available."
         )
 
-    # 5. If safe moves exist, sample from them.
-    if safe_moves:
-        return rng.choice(safe_moves)
+    current_side = board.turn
+    is_attacker_turn = (
+        current_side == attacker
+    )
 
-    # 6. Every move is tactically dangerous, so sample legally.
-    return rng.choice(legal_moves)
+    # --------------------------------------------------------
+    # Immediate mate always has highest priority.
+    # --------------------------------------------------------
 
+    mates = immediate_mate_moves(
+        board,
+        attacker,
+    )
 
-def heuristic_value(
-    board: chess.Board,
-    root_color: chess.Color,
-) -> float:
-    """
-    Small leaf evaluation in [-1, 1].
+    if mates:
+        return random.choice(mates)
 
-    MCTS still receives +1/-1 for actual checkmate.
-    This heuristic only gives useful information when a simulation
-    reaches the depth limit without checkmate.
-    """
-    if board.is_checkmate():
-        winner = not board.turn
-        return WHITE_WIN if winner == chess.WHITE else BLACK_WIN
+    scored_moves = []
 
-    if board.is_stalemate() or board.is_insufficient_material():
-        return DRAW
+    # --------------------------------------------------------
+    # Score every legal move.
+    # --------------------------------------------------------
 
-    score = material_score(board)
+    for move in legal_moves:
 
-    # Normalize material so the value stays in a compact range.
-    value = max(-0.9, min(0.9, score / 20.0))
+        score = 0.0
 
-    # Give a small bonus to the side giving check.
-    if board.is_check():
-        checking_side = not board.turn
-        value += 0.08 if checking_side == chess.WHITE else -0.08
+        # ----------------------------------------------------
+        # Captures
+        # ----------------------------------------------------
 
-    value = max(-1.0, min(1.0, value))
+        if board.is_capture(move):
 
-    if root_color == chess.WHITE:
-        return value
+            score += 8.0
 
-    return -value
+            captured_piece = board.piece_at(
+                move.to_square
+            )
 
+            if captured_piece is not None:
 
-def simulation_result(
-    board: chess.Board,
-    root_color: chess.Color,
-    max_plies: int,
-    rng: random.Random,
-) -> float:
-    """
-    Play one rollout from the expanded node.
+                score += MATERIAL_VALUES.get(
+                    captured_piece.piece_type,
+                    0,
+                )
 
-    The root player's perspective is used for the returned reward.
-    """
-    for _ in range(max_plies):
-        if board.is_game_over():
-            break
+        # ----------------------------------------------------
+        # Promotions
+        # ----------------------------------------------------
 
-        move = choose_rollout_move(board, rng)
+        if move.promotion is not None:
+
+            score += 10.0
+
+            if move.promotion == chess.QUEEN:
+                score += 3.0
+
+        # ----------------------------------------------------
+        # Make move and inspect resulting position.
+        # ----------------------------------------------------
+
         board.push(move)
 
-    if board.is_checkmate():
-        winner = not board.turn
-        return WHITE_WIN if winner == root_color else BLACK_WIN
+        gives_check_now = board.is_check()
 
-    if board.is_stalemate() or board.is_insufficient_material():
-        return DRAW
-
-    return heuristic_value(board, root_color)
-
-
-@dataclass
-class ChessSearchNode:
-    board: chess.Board
-    parent: Optional["ChessSearchNode"] = None
-    move: Optional[chess.Move] = None
-    root_color: chess.Color = chess.WHITE
-    untried_moves: list[chess.Move] = field(default_factory=list)
-    children: list["ChessSearchNode"] = field(default_factory=list)
-    visits: int = 0
-    total_reward: float = 0.0
-
-    def __post_init__(self) -> None:
-        if not self.untried_moves:
-            self.untried_moves = ordered_moves(self.board)
-
-    @property
-    def mean_reward(self) -> float:
-        if self.visits == 0:
-            return 0.0
-        return self.total_reward / self.visits
-
-
-def uct_value(
-    parent: ChessSearchNode,
-    child: ChessSearchNode,
-    exploration: float = math.sqrt(2.0),
-) -> float:
-    """Opponent-aware UCT value."""
-    if child.visits == 0:
-        return float("inf")
-
-    exploitation = child.mean_reward
-
-    # At White/root-player nodes, maximize root reward.
-    # At the opponent's nodes, minimize root reward.
-    if parent.board.turn != parent.root_color:
-        exploitation = -exploitation
-
-    exploration_term = exploration * math.sqrt(
-        math.log(max(1, parent.visits)) / child.visits
-    )
-
-    return exploitation + exploration_term
-
-
-def select_child(node: ChessSearchNode) -> ChessSearchNode:
-    """Select the child with the highest opponent-aware UCT score."""
-    return max(node.children, key=lambda child: uct_value(node, child))
-
-
-def expand_node(node: ChessSearchNode) -> ChessSearchNode:
-    """Expand one previously unexpanded legal move."""
-    move = node.untried_moves.pop(0)
-
-    next_board = node.board.copy(stack=False)
-    next_board.push(move)
-
-    child = ChessSearchNode(
-        board=next_board,
-        parent=node,
-        move=move,
-        root_color=node.root_color,
-    )
-
-    node.children.append(child)
-    return child
-
-
-def backpropagate(node: ChessSearchNode, reward: float) -> None:
-    """Backpropagate one simulation result to the root."""
-    current = node
-
-    while current is not None:
-        current.visits += 1
-        current.total_reward += reward
-        current = current.parent
-
-
-def run_mcts_iteration(
-    root: ChessSearchNode,
-    rollout_plies: int,
-    rng: random.Random,
-) -> None:
-    """One complete MCTS iteration: selection, expansion, simulation, backup."""
-    node = root
-
-    # Selection.
-    while (
-        not node.board.is_game_over()
-        and not node.untried_moves
-        and node.children
-    ):
-        node = select_child(node)
-
-    # Expansion.
-    if not node.board.is_game_over() and node.untried_moves:
-        node = expand_node(node)
-
-    # Simulation.
-    simulation_board = node.board.copy(stack=False)
-    reward = simulation_result(
-        simulation_board,
-        root.root_color,
-        rollout_plies,
-        rng,
-    )
-
-    # Backpropagation.
-    backpropagate(node, reward)
-
-
-def choose_mcts_move(root: ChessSearchNode) -> Optional[chess.Move]:
-    """
-    Standard final MCTS choice: most visited root child.
-
-    Using visits rather than mean reward is standard because it is
-    more stable when the tree has been sampled many times.
-    """
-    if not root.children:
-        return None
-
-    best_child = max(
-        root.children,
-        key=lambda child: (child.visits, child.mean_reward),
-    )
-    return best_child.move
-
-
-def root_statistics(root: ChessSearchNode) -> list[tuple[str, float, int]]:
-    """Return root move statistics sorted by visits."""
-    rows = []
-
-    for child in root.children:
-        rows.append(
-            (
-                child.move.uci(),
-                child.mean_reward,
-                child.visits,
+        opponent_has_mate = bool(
+            immediate_mate_moves(
+                board,
+                attacker,
             )
         )
 
-    rows.sort(key=lambda row: row[2], reverse=True)
-    return rows
+        board.pop()
 
+        # ----------------------------------------------------
+        # Checks are tactically important.
+        # ----------------------------------------------------
+
+        if gives_check_now:
+            score += 8.0
+
+        # ----------------------------------------------------
+        # DEFENDER LOGIC
+        #
+        # If the defender makes a move that allows the
+        # attacker to mate immediately, strongly penalize it.
+        # ----------------------------------------------------
+
+        if not is_attacker_turn:
+
+            if opponent_has_mate:
+                score -= 100.0
+
+            else:
+                # Defensive moves that remove immediate
+                # mating threats get a small bonus.
+                score += 2.0
+
+        # ----------------------------------------------------
+        # ATTACKER LOGIC
+        # ----------------------------------------------------
+
+        else:
+
+            if not opponent_has_mate:
+                score += 1.0
+
+        scored_moves.append(
+            (move, score)
+        )
+
+    # --------------------------------------------------------
+    # Sort strongest tactical moves first.
+    # --------------------------------------------------------
+
+    scored_moves.sort(
+        key=lambda item: item[1],
+        reverse=True,
+    )
+
+    top_count = min(
+        5,
+        len(scored_moves),
+    )
+
+    top_moves = scored_moves[:top_count]
+
+    # --------------------------------------------------------
+    # Attacker:
+    # mostly choose tactical moves.
+    # --------------------------------------------------------
+
+    if is_attacker_turn:
+
+        if random.random() < 0.90:
+            return random.choice(
+                top_moves
+            )[0]
+
+        return random.choice(
+            scored_moves
+        )[0]
+
+    # --------------------------------------------------------
+    # Defender:
+    # mostly choose strong defensive moves.
+    # --------------------------------------------------------
+
+    if random.random() < 0.95:
+        return random.choice(
+            top_moves
+        )[0]
+
+    return random.choice(
+        scored_moves
+    )[0]
+
+
+# ============================================================
+# NODE
+# ============================================================
+
+@dataclass
+class Node:
+
+    board: chess.Board
+
+    parent: Optional["Node"] = None
+
+    move: Optional[chess.Move] = None
+
+    children: list["Node"] = field(
+        default_factory=list
+    )
+
+    visits: int = 0
+
+    value: float = 0.0
+
+    unexpanded_moves: list[chess.Move] = field(
+        default_factory=list
+    )
+
+    proof: Optional[str] = None
+
+    def __post_init__(self):
+
+        if not self.unexpanded_moves:
+
+            self.unexpanded_moves = ordered_moves(
+                self.board
+            )
+
+    @property
+    def mean_value(self) -> float:
+
+        if self.visits == 0:
+            return 0.0
+
+        return (
+            self.value
+            / self.visits
+        )
+
+
+# ============================================================
+# UCT
+# ============================================================
+
+def _uct_value(
+    child: Node,
+    parent: Node,
+    exploration: float = 1.414,
+) -> float:
+
+    if child.visits == 0:
+        return float("inf")
+
+    exploitation = child.mean_value
+
+    exploration_term = (
+        exploration
+        * math.sqrt(
+            math.log(
+                max(
+                    parent.visits,
+                    1,
+                )
+            )
+            / child.visits
+        )
+    )
+
+    return (
+        exploitation
+        + exploration_term
+    )
+
+
+# ============================================================
+# STANDARD MCTS SELECTION
+# ============================================================
+
+def select_child(
+    node: Node,
+    attacker: chess.Color,
+) -> Node:
+    """
+    Standard adversarial UCT selection.
+
+    Attacker:
+        maximize value.
+
+    Defender:
+        minimize value.
+    """
+
+    if not node.children:
+        raise ValueError(
+            "Cannot select child from leaf."
+        )
+
+    scores = []
+
+    for child in node.children:
+
+        score = _uct_value(
+            child,
+            node,
+        )
+
+        if node.board.turn != attacker:
+            score = -score
+
+        scores.append(
+            (child, score)
+        )
+
+    return max(
+        scores,
+        key=lambda item: item[1],
+    )[0]
+
+
+# ============================================================
+# PROOF-AWARE SELECTION
+# ============================================================
+
+def select_proof_child(
+    node: Node,
+    attacker: chess.Color,
+) -> Optional[Node]:
+    """
+    Select a child for forced-mate proof search.
+
+    Attacker node = OR:
+        one child proving mate is enough.
+
+    Defender node = AND:
+        every legal defense must be beaten.
+
+    Proven mate children are preferred.
+
+    Refuted children are ignored whenever
+    viable alternatives remain.
+    """
+
+    # ========================================================
+    # DEFENDER NODE
+    # ========================================================
+
+    if node.board.turn != attacker:
+
+        # If defenses remain unexplored, expansion
+        # must discover another defense.
+        if node.unexpanded_moves:
+            return None
+
+        if not node.children:
+            return None
+
+        viable_children = [
+            child
+            for child in node.children
+            if child.proof != REFUTED
+        ]
+
+        if viable_children:
+
+            return min(
+                viable_children,
+                key=lambda child: child.visits,
+            )
+
+        return min(
+            node.children,
+            key=lambda child: child.visits,
+        )
+
+    # ========================================================
+    # ATTACKER NODE
+    # ========================================================
+
+    proven_children = [
+        child
+        for child in node.children
+        if child.proof == PROVEN_MATE
+    ]
+
+    if proven_children:
+
+        return max(
+            proven_children,
+            key=lambda child: child.visits,
+        )
+
+    viable_children = [
+        child
+        for child in node.children
+        if child.proof != REFUTED
+    ]
+
+    if viable_children:
+
+        return min(
+            viable_children,
+            key=lambda child: child.visits,
+        )
+
+    if node.children:
+
+        return min(
+            node.children,
+            key=lambda child: child.visits,
+        )
+
+    return None
+
+
+# ============================================================
+# EXPANSION
+# ============================================================
+
+def expand(
+    node: Node,
+) -> Optional[Node]:
+    """
+    Expand exactly one previously unexplored move.
+    """
+
+    if not node.unexpanded_moves:
+        return None
+
+    move = node.unexpanded_moves.pop(0)
+
+    new_board = node.board.copy()
+
+    new_board.push(move)
+
+    child = Node(
+        board=new_board,
+        parent=node,
+        move=move,
+    )
+
+    node.children.append(child)
+
+    return child
+
+
+# ============================================================
+# SIMULATION
+# ============================================================
+
+def simulation(
+    board: chess.Board,
+    attacker: chess.Color,
+    remaining_plies: int,
+) -> float:
+    """
+    Tactical MCTS rollout.
+
+    This is NOT Minimax.
+
+    It simply plays moves until:
+
+        - checkmate
+        - draw
+        - search horizon
+    """
+
+    current_board = board.copy()
+
+    for _ in range(
+        max(
+            0,
+            remaining_plies,
+        )
+    ):
+
+        terminal = terminal_value(
+            current_board,
+            attacker,
+        )
+
+        if terminal is not None:
+            return terminal
+
+        if not any(
+            current_board.legal_moves
+        ):
+            break
+
+        move = choose_rollout_move(
+            current_board,
+            attacker,
+        )
+
+        current_board.push(move)
+
+    # --------------------------------------------------------
+    # Check terminal position again.
+    # --------------------------------------------------------
+
+    terminal = terminal_value(
+        current_board,
+        attacker,
+    )
+
+    if terminal is not None:
+        return terminal
+
+    # --------------------------------------------------------
+    # Soft material evaluation.
+    #
+    # IMPORTANT:
+    # This is NEVER used to prove mate.
+    # It only affects MCTS statistics.
+    # --------------------------------------------------------
+
+    material = material_score(
+        current_board
+    )
+
+    if attacker == chess.WHITE:
+
+        normalized = (
+            material / 20.0
+        )
+
+    else:
+
+        normalized = (
+            -material / 20.0
+        )
+
+    return max(
+        -0.25,
+        min(
+            0.25,
+            normalized,
+        ),
+    )
+
+
+# ============================================================
+# BACKPROPAGATION
+# ============================================================
+
+def backpropagate(
+    node: Node,
+    result: float,
+) -> None:
+    """
+    Backpropagate simulation result.
+    """
+
+    current = node
+
+    while current is not None:
+
+        current.visits += 1
+
+        current.value += result
+
+        current = current.parent
+
+
+# ============================================================
+# ONE MCTS ITERATION
+# ============================================================
+
+def run_iteration(
+    root: Node,
+    attacker: chess.Color,
+    max_search_plies: int,
+) -> None:
+    """
+    One complete MCTS iteration:
+
+        Selection
+        Expansion
+        Simulation
+        Backpropagation
+
+    Proof-aware traversal is used so defender
+    nodes systematically discover defenses.
+    """
+
+    node = root
+    depth = 0
+
+    # ========================================================
+    # SELECTION
+    # ========================================================
+
+    while depth < max_search_plies:
+
+        if node.board.is_game_over():
+            break
+
+        # ----------------------------------------------------
+        # Defender nodes are AND nodes.
+        #
+        # If a defense has not been expanded yet,
+        # stop and expand it.
+        # ----------------------------------------------------
+
+        if (
+            node.board.turn != attacker
+            and node.unexpanded_moves
+        ):
+            break
+
+        # ----------------------------------------------------
+        # Any remaining unexplored move.
+        # ----------------------------------------------------
+
+        if node.unexpanded_moves:
+            break
+
+        if not node.children:
+            break
+
+        # ----------------------------------------------------
+        # Prefer proof-aware traversal.
+        # ----------------------------------------------------
+
+        proof_child = select_proof_child(
+            node,
+            attacker,
+        )
+
+        if proof_child is not None:
+
+            node = proof_child
+
+        else:
+
+            node = select_child(
+                node,
+                attacker,
+            )
+
+        depth += 1
+
+    # ========================================================
+    # EXPANSION
+    # ========================================================
+
+    if depth < max_search_plies:
+
+        child = expand(node)
+
+        if child is not None:
+
+            node = child
+
+            depth += 1
+
+    # ========================================================
+    # SIMULATION
+    # ========================================================
+
+    remaining_plies = (
+        max_search_plies
+        - depth
+    )
+
+    result = simulation(
+        node.board,
+        attacker,
+        remaining_plies,
+    )
+
+    # ========================================================
+    # BACKPROPAGATION
+    # ========================================================
+
+    backpropagate(
+        node,
+        result,
+    )
+
+
+# ============================================================
+# FORCED-MATE PROOF
+# ============================================================
+
+def prove_mate(
+    node: Node,
+    attacker: chess.Color,
+    remaining_plies: int,
+) -> Optional[bool]:
+    """
+    Determine whether the CURRENT MCTS tree proves
+    a forced checkmate.
+
+    Returns:
+
+        True
+            Forced mate proven.
+
+        False
+            Forced mate refuted.
+
+        None
+            Not enough tree information yet.
+
+    This is proof bookkeeping over the MCTS tree.
+
+    It does NOT use material evaluation.
+
+    It does NOT use Minimax.
+    """
+
+    # ========================================================
+    # CHECKMATE
+    # ========================================================
+
+    if node.board.is_checkmate():
+
+        if node.board.turn != attacker:
+
+            node.proof = PROVEN_MATE
+
+            return True
+
+        node.proof = REFUTED
+
+        return False
+
+    # ========================================================
+    # HORIZON
+    # ========================================================
+
+    if remaining_plies <= 0:
+
+        node.proof = REFUTED
+
+        return False
+
+    # ========================================================
+    # OTHER TERMINAL POSITION
+    # ========================================================
+
+    if node.board.is_game_over():
+
+        node.proof = REFUTED
+
+        return False
+
+    legal_moves = list(
+        node.board.legal_moves
+    )
+
+    if not legal_moves:
+
+        node.proof = REFUTED
+
+        return False
+
+    # ========================================================
+    # DEFENDER = AND NODE
+    #
+    # EVERY legal defense must be beaten.
+    # ========================================================
+
+    if node.board.turn != attacker:
+
+        # Not every defense has been explored yet.
+        if len(node.children) < len(legal_moves):
+
+            node.proof = None
+
+            return None
+
+        unknown = False
+
+        for child in node.children:
+
+            result = prove_mate(
+                child,
+                attacker,
+                remaining_plies - 1,
+            )
+
+            # One surviving defense refutes
+            # the forced mate.
+            if result is False:
+
+                node.proof = REFUTED
+
+                return False
+
+            if result is None:
+
+                unknown = True
+
+        if unknown:
+
+            node.proof = None
+
+            return None
+
+        # Every defense was beaten.
+        node.proof = PROVEN_MATE
+
+        return True
+
+    # ========================================================
+    # ATTACKER = OR NODE
+    #
+    # ONE winning move is enough.
+    # ========================================================
+
+    unknown = False
+
+    for child in node.children:
+
+        result = prove_mate(
+            child,
+            attacker,
+            remaining_plies - 1,
+        )
+
+        if result is True:
+
+            node.proof = PROVEN_MATE
+
+            return True
+
+        if result is None:
+
+            unknown = True
+
+    # There are still attacker moves that have not
+    # been explored.
+    if len(node.children) < len(legal_moves):
+
+        node.proof = None
+
+        return None
+
+    if unknown:
+
+        node.proof = None
+
+        return None
+
+    # Every explored attacker move failed.
+    node.proof = REFUTED
+
+    return False
+
+
+# ============================================================
+# EXTRACT PROVEN MATE LINE
+# ============================================================
+
+def extract_mate_line(
+    node: Node,
+    attacker: chess.Color,
+    remaining_plies: int,
+) -> Optional[list[str]]:
+    """
+    Extract one legal line from a proven mate tree.
+
+    The returned line must end in actual checkmate.
+    """
+
+    # --------------------------------------------------------
+    # Checkmate
+    # --------------------------------------------------------
+
+    if node.board.is_checkmate():
+
+        if node.board.turn != attacker:
+            return []
+
+        return None
+
+    if remaining_plies <= 0:
+        return None
+
+    if node.proof != PROVEN_MATE:
+        return None
+
+    # ========================================================
+    # ATTACKER = choose ONE winning continuation
+    # ========================================================
+
+    if node.board.turn == attacker:
+
+        candidates = []
+
+        for child in node.children:
+
+            if child.proof != PROVEN_MATE:
+                continue
+
+            line = extract_mate_line(
+                child,
+                attacker,
+                remaining_plies - 1,
+            )
+
+            if line is not None:
+
+                candidates.append(
+                    (
+                        len(line),
+                        child,
+                        line,
+                    )
+                )
+
+        if not candidates:
+            return None
+
+        # Shortest proven mate.
+        _, best_child, best_line = min(
+            candidates,
+            key=lambda item: item[0],
+        )
+
+        return [
+            best_child.move.uci()
+        ] + best_line
+
+    # ========================================================
+    # DEFENDER = every child must be proven
+    #
+    # For displaying ONE line, choose the most visited
+    # defense among the proven defenses.
+    # ========================================================
+
+    candidates = []
+
+    for child in node.children:
+
+        if child.proof != PROVEN_MATE:
+            return None
+
+        line = extract_mate_line(
+            child,
+            attacker,
+            remaining_plies - 1,
+        )
+
+        if line is None:
+            return None
+
+        candidates.append(
+            (
+                child.visits,
+                child,
+                line,
+            )
+        )
+
+    if not candidates:
+        return None
+
+    _, best_child, best_line = max(
+        candidates,
+        key=lambda item: item[0],
+    )
+
+    return [
+        best_child.move.uci()
+    ] + best_line
+
+
+# ============================================================
+# VERIFY MATE LINE
+# ============================================================
+
+def verify_mate_line(
+    board: chess.Board,
+    line: list[str],
+) -> bool:
+    """
+    Verify that:
+
+        1. every move is legal
+        2. the line is no longer than 5 plies
+        3. the final position is actual checkmate
+
+    A mate-in-3 can finish early.
+
+    Maximum possible mate-in-3 line:
+
+        Attacker
+        Defender
+        Attacker
+        Defender
+        Attacker#
+
+        = 5 plies
+    """
+
+    if not line:
+        return False
+
+    if len(line) > 5:
+        return False
+
+    test_board = board.copy()
+
+    try:
+
+        for uci in line:
+
+            move = chess.Move.from_uci(
+                uci
+            )
+
+            if move not in test_board.legal_moves:
+                return False
+
+            test_board.push(move)
+
+    except (
+        ValueError,
+        chess.IllegalMoveError,
+    ):
+        return False
+
+    return test_board.is_checkmate()
+
+
+# ============================================================
+# FIND PROVEN ROOT MOVE
+# ============================================================
+
+def find_proven_root_move(
+    root: Node,
+    attacker: chess.Color,
+    total_search_plies: int,
+) -> Optional[Node]:
+    """
+    Find a root move whose subtree actually proves
+    a forced checkmate.
+    """
+
+    proven_children = []
+
+    for child in root.children:
+
+        result = prove_mate(
+            child,
+            attacker,
+            total_search_plies - 1,
+        )
+
+        if result is True:
+
+            proven_children.append(
+                child
+            )
+
+    if not proven_children:
+        return None
+
+    # Among proven moves, prefer the one with
+    # the greatest MCTS visit count.
+    return max(
+        proven_children,
+        key=lambda child: child.visits,
+    )
+
+
+# ============================================================
+# MAIN MCTS
+# ============================================================
 
 def run_mcts(
     board: chess.Board,
     depth: int = 3,
-    iterations: int = 10_000,
+    iterations: int = 1000,
+    max_iterations: int = 10000,
     seed: Optional[int] = None,
-) -> tuple[Optional[chess.Move], ChessSearchNode]:
+) -> dict:
     """
-    Run MCTS.
+    Run pure MCTS.
 
-    IMPORTANT:
-    Professor defines depth 3 as:
-        3 White moves + 3 Black moves = 6 plies.
+    PROJECT CONVENTION:
 
-    Therefore:
-        total_plies = depth * 2
+        depth = 3
+
+    means:
+
+        3 White moves
+        +
+        3 Black moves
+
+        = 6 plies
+
+    A checkmate-in-3 itself can finish on ply 5,
+    because the attacking side delivers mate on
+    its third move.
+
+    No Minimax is used.
     """
-    root_color = board.turn
-    total_plies = depth * 2
 
-    rng = random.Random(seed)
+    # ========================================================
+    # RANDOM SEED
+    # ========================================================
 
-    root = ChessSearchNode(
-        board=board.copy(stack=False),
-        root_color=root_color,
+    if seed is not None:
+        random.seed(seed)
+
+    # ========================================================
+    # ALREADY TERMINAL
+    # ========================================================
+
+    if board.is_game_over():
+
+        return {
+            "move": None,
+            "line": [],
+            "forced_mate": False,
+            "status": NOT_PROVEN,
+            "iterations": 0,
+            "visits": 0,
+        }
+
+    # The side to move is the attacker.
+    attacker = board.turn
+
+    # ========================================================
+    # DEPTH CONVERSION
+    #
+    # depth 3 = 6 plies
+    # ========================================================
+
+    total_search_plies = (
+        depth * 2
     )
 
-    # If the starting position already has a mate in one, return it.
-    # This is a tactical safeguard, not a full Minimax search.
-    mate_move = immediate_checkmate(root.board)
-    if mate_move is not None:
-        return mate_move, root
-
-    # The root move itself consumes one ply.
-    rollout_plies = max(0, total_plies - 1)
-
-    for _ in range(iterations):
-        run_mcts_iteration(root, rollout_plies, rng)
-
-    return choose_mcts_move(root), root
-
-
-# ---------------------------------------------------------------------------
-# Exact verification.
-# This section is NOT used by run_mcts().
-# It is used by the experiment script to measure MCTS correctness.
-# ---------------------------------------------------------------------------
-
-def can_force_mate(
-    board: chess.Board,
-    plies_remaining: int,
-    target_color: chess.Color,
-    memo: Optional[dict] = None,
-) -> bool:
-    """
-    Exact bounded forced-mate search.
-
-    target_color's turn:
-        at least one move must force mate.
-
-    opponent's turn:
-        every legal response must still allow target_color to force mate.
-    """
-    if memo is None:
-        memo = {}
-
-    key = (
-        board.fen(),
-        plies_remaining,
-        target_color,
+    root = Node(
+        board=board.copy()
     )
 
-    if key in memo:
-        return memo[key]
+    total_iterations = 0
 
-    if board.is_checkmate():
-        result = board.turn != target_color
-        memo[key] = result
-        return result
+    # ========================================================
+    # MCTS SEARCH
+    # ========================================================
 
-    if (
-        plies_remaining == 0
-        or board.is_stalemate()
-        or board.is_insufficient_material()
+    while (
+        total_iterations
+        < max_iterations
     ):
-        memo[key] = False
-        return False
 
-    legal_moves = ordered_moves(board)
-
-    if board.turn == target_color:
-        # Existential: target needs one winning continuation.
-        for move in legal_moves:
-            board.push(move)
-            result = can_force_mate(
-                board,
-                plies_remaining - 1,
-                target_color,
-                memo,
-            )
-            board.pop()
-
-            if result:
-                memo[key] = True
-                return True
-
-        memo[key] = False
-        return False
-
-    # Universal: opponent can choose ANY legal response.
-    for move in legal_moves:
-        board.push(move)
-        result = can_force_mate(
-            board,
-            plies_remaining - 1,
-            target_color,
-            memo,
+        batch_size = min(
+            iterations,
+            max_iterations
+            - total_iterations,
         )
-        board.pop()
 
-        if not result:
-            memo[key] = False
-            return False
+        for _ in range(batch_size):
 
-    memo[key] = True
-    return True
+            run_iteration(
+                root,
+                attacker,
+                total_search_plies,
+            )
 
+            total_iterations += 1
 
-def find_forced_mate_moves(
-    board: chess.Board,
-    total_plies: int,
-) -> list[chess.Move]:
-    """
-    Return every root move that forces mate within total_plies.
+        # ----------------------------------------------------
+        # Check whether the CURRENT TREE already proves
+        # forced mate.
+        # ----------------------------------------------------
 
-    This is used only to judge whether the MCTS-selected move is correct.
-    """
-    target_color = board.turn
-    forced_moves = []
-    memo = {}
+        root_proof = prove_mate(
+            root,
+            attacker,
+            total_search_plies,
+        )
 
-    for move in ordered_moves(board):
-        board.push(move)
+        if root_proof is True:
+            break
 
-        if can_force_mate(
-            board,
-            total_plies - 1,
-            target_color,
-            memo,
-        ):
-            forced_moves.append(move)
+    # ========================================================
+    # NO CHILDREN
+    # ========================================================
 
-        board.pop()
+    if not root.children:
 
-    return forced_moves
+        return {
+            "move": None,
+            "line": [],
+            "forced_mate": False,
+            "status": NOT_PROVEN,
+            "iterations": total_iterations,
+            "visits": root.visits,
+        }
+
+    # ========================================================
+    # ROOT MOVE
+    # ========================================================
+
+    proven_child = find_proven_root_move(
+        root,
+        attacker,
+        total_search_plies,
+    )
+
+    # --------------------------------------------------------
+    # CASE 1:
+    # We actually proved a forced mate.
+    # --------------------------------------------------------
+
+    if proven_child is not None:
+
+        best_child = proven_child
+
+    # --------------------------------------------------------
+    # CASE 2:
+    # No forced mate proven yet.
+    #
+    # Choose the best NON-REFUTED candidate.
+    # --------------------------------------------------------
+
+    else:
+
+        viable_children = []
+
+        for child in root.children:
+
+            result = prove_mate(
+                child,
+                attacker,
+                total_search_plies - 1,
+            )
+
+            if result is not False:
+
+                viable_children.append(
+                    child
+                )
+
+        if viable_children:
+
+            best_child = max(
+                viable_children,
+                key=lambda child: child.visits,
+            )
+
+        else:
+
+            # Every currently explored move has been
+            # refuted.
+            best_child = max(
+                root.children,
+                key=lambda child: child.visits,
+            )
+
+    # ========================================================
+    # CHECK WHETHER SELECTED ROOT MOVE IS PROVEN
+    # ========================================================
+
+    candidate_proof = prove_mate(
+        best_child,
+        attacker,
+        total_search_plies - 1,
+    )
+
+    line = []
+
+    forced_mate = False
+
+    # ========================================================
+    # PROVEN MATE
+    # ========================================================
+
+    if candidate_proof is True:
+
+        continuation = extract_mate_line(
+            best_child,
+            attacker,
+            total_search_plies - 1,
+        )
+
+        if continuation is not None:
+
+            # Add root move.
+            complete_line = [
+                best_child.move.uci()
+            ] + continuation
+
+            # ------------------------------------------------
+            # Final independent legality/checkmate check.
+            # ------------------------------------------------
+
+            if verify_mate_line(
+                board,
+                complete_line,
+            ):
+
+                line = complete_line
+
+                forced_mate = True
+
+    # ========================================================
+    # FINAL STATUS
+    # ========================================================
+
+    if forced_mate:
+
+        status = PROVEN_MATE
+
+    elif candidate_proof is False:
+
+        status = REFUTED
+
+    else:
+
+        status = NOT_PROVEN
+
+    # ========================================================
+    # RETURN
+    # ========================================================
+
+    return {
+        "move": (
+            best_child.move.uci()
+            if best_child.move is not None
+            else None
+        ),
+
+        "line": line,
+
+        "forced_mate": forced_mate,
+
+        "status": status,
+
+        "iterations": total_iterations,
+
+        "visits": root.visits,
+    }
