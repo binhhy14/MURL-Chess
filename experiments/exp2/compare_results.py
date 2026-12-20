@@ -3,6 +3,7 @@
 Reads:
     results/minimax_results.csv  (one row per position, written by run_minimax.py)
     results/mcts_results.csv     (one row per run, written by run_mcts.py)
+    results/verified_keys.csv    (winning first moves, written by verify_positions.py)
 
 Writes:
     results/comparison.csv       (one row per position)
@@ -24,6 +25,7 @@ RESULTS = os.path.join(ROOT, "results")
 
 minimax_file = os.path.join(RESULTS, "minimax_results.csv")
 mcts_file = os.path.join(RESULTS, "mcts_results.csv")
+keys_file = os.path.join(RESULTS, "verified_keys.csv")
 output_file = os.path.join(RESULTS, "comparison.csv")
 
 
@@ -32,6 +34,10 @@ with open(minimax_file, newline="", encoding="utf-8") as file:
 
 with open(mcts_file, newline="", encoding="utf-8") as file:
     mcts_rows = list(csv.DictReader(file))
+
+
+with open(keys_file, newline="", encoding="utf-8") as file:
+    verified_keys = {int(r["Position"]): r["Key (UCI)"] for r in csv.DictReader(file)}
 
 
 # Group the MCTS runs by position number.
@@ -47,16 +53,19 @@ with open(output_file, "w", newline="", encoding="utf-8") as file:
         "Name",
         "Pieces",
         "Legal Moves",
+        "Verified Key",
         "Minimax Move",
         "Minimax Time (s)",
         "MCTS Move",
         "MCTS Runs",
         "MCTS Mean Time (s)",
         "MCTS Runs Proving Mate",
-        "Same Move",
+        "Minimax Matches Key",
+        "MCTS Matches Key",
     ])
 
-    same_moves = 0
+    minimax_hits = 0
+    mcts_hits = 0
 
     for minimax_row in minimax_rows:
         position = int(minimax_row["Position"])
@@ -69,23 +78,30 @@ with open(output_file, "w", newline="", encoding="utf-8") as file:
         mcts_move = Counter(r["move"] for r in runs).most_common(1)[0][0]
         mcts_time = mean(float(r["time_seconds"]) for r in runs)
         proven = sum(r["proof_status"] == "PROVEN_MATE" for r in runs)
-        same = minimax_row["Best Move"] == mcts_move
-        same_moves += same
+        key = verified_keys.get(position, "")
+        minimax_hit = minimax_row["Best Move"] == key
+        mcts_hit = mcts_move == key
+        minimax_hits += minimax_hit
+        mcts_hits += mcts_hit
 
         writer.writerow([
             position,
             minimax_row["Name"],
             minimax_row["Pieces"],
             minimax_row["Legal Moves"],
+            key,
             minimax_row["Best Move"],
             f"{float(minimax_row['Average Time (s)']):.4f}",
             mcts_move,
             len(runs),
             f"{mcts_time:.4f}",
             proven,
-            "Yes" if same else "No",
+            "Yes" if minimax_hit else "No",
+            "Yes" if mcts_hit else "No",
         ])
 
 
 print("Comparison results saved to:", output_file)
-print(f"Minimax and MCTS chose the same move on {same_moves}/{len(minimax_rows)} positions")
+n = len(minimax_rows)
+print(f"Minimax matched the verified key on {minimax_hits}/{n} positions")
+print(f"MCTS matched the verified key on {mcts_hits}/{n} positions")

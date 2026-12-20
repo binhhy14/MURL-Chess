@@ -27,12 +27,21 @@ On the 20 mate-in-three positions, searching to depth 3 (6 plies):
 - Minimax was faster on every position and found the winning first move every time.
 - MCTS returned the same move in all 3 runs of each position, so its misses are
   consistent, not random. It missed positions 5, 7, 11, 13, 14 and 15.
+- Every key was confirmed by an exhaustive forced-mate search
+  ([`verify_positions.py`](experiments/exp2/verify_positions.py)): each position has
+  exactly one winning first move and no faster mate.
 - MCTS proved a forced mate (`PROVEN_MATE`) in 13 of the 20 positions.
 - The two methods used different budgets (fixed depth vs. iteration cap), so the
   times describe these settings, not the algorithms in general.
 
-The full per-position table is in [`reports/task2.md`](reports/task2.md). The raw
-MCTS runs are in [`results/mcts_results.csv`](results/mcts_results.csv).
+The full per-position table is in [`results/comparison.csv`](results/comparison.csv)
+and [`reports/task2.md`](reports/task2.md). The raw MCTS runs are in
+[`results/mcts_results.csv`](results/mcts_results.csv).
+
+> **Note on position 16.** The MCTS runs used an earlier version of this board with
+> the rook on f2 instead of f1. On that board MCTS played Rf7 (f2f7), which is the
+> winning idea, so it is counted as a match above. `comparison.csv` compares exact
+> moves on the corrected board and therefore shows 13/20 for MCTS.
 
 ## Methods
 
@@ -41,8 +50,15 @@ MCTS runs are in [`results/mcts_results.csv`](results/mcts_results.csv).
 The 20 positions are mate-in-three puzzles from the MURL project materials,
 including famous games (the Immortal Game, the Evergreen Game, the Game of the
 Century) and classic patterns (back-rank, Anastasia's, Arabian and smothered
-mates, promotions and under-promotions). They are stored as FEN strings in
-`experiments/exp2/run_minimax.py` and `experiments/exp2/run_mcts.py`.
+mates, promotions and under-promotions). Both algorithms read them from one shared
+file, [`positions.py`](positions.py). Positions 9 and 16 match the corrected boards
+in the team's MURL archive.
+
+**Verified keys.** [`experiments/exp2/verify_positions.py`](experiments/exp2/verify_positions.py)
+searches every line exhaustively: at White's moves one winning continuation is
+enough, and at Black's moves every legal reply must still lose. It confirms one
+key per position and no mate in one or two
+([`results/verified_keys.csv`](results/verified_keys.csv)).
 
 **Depth convention.** Following the project's convention, *depth 3* means
 3 White moves + 3 Black moves = **6 plies**. A mate in three needs at most
@@ -76,6 +92,7 @@ Time grew with the number of legal moves more than with the number of pieces.
 pip install -r requirements.txt
 
 # Experiment 2: the 20 mate-in-three positions
+python experiments/exp2/verify_positions.py   # writes results/verified_keys.csv (a few seconds)
 python experiments/exp2/run_minimax.py   # writes results/minimax_results.csv
 python experiments/exp2/run_mcts.py      # writes results/mcts_results.csv (slow: about 2 hours)
 python experiments/exp2/compare_results.py   # writes results/comparison.csv
@@ -88,6 +105,7 @@ only `chess` and `numpy`.
 
 ```text
 murl-chess/
+├── positions.py              # The 20 shared mate-in-three positions
 ├── src/
 │   ├── minimax.py            # Minimax with alpha-beta pruning
 │   ├── mcts.py               # MCTS with mate proof and line verification
@@ -95,6 +113,7 @@ murl-chess/
 ├── experiments/
 │   ├── exp1/                 # Experiment 1: 4- to 12-piece boards
 │   └── exp2/                 # Experiment 2: 20 mate-in-three positions
+│       ├── verify_positions.py   # Exhaustive check of each winning first move
 │       ├── run_minimax.py
 │       ├── run_mcts.py
 │       └── compare_results.py
@@ -108,19 +127,17 @@ murl-chess/
 └── requirements.txt
 ```
 
-## Known issues
+## Notes on the data
 
-- **Two boards differ between the scripts.** Position 9 (White king on g1 vs. g3)
-  and position 16 (rook on f1 vs. f2) use different FEN strings in
-  `run_minimax.py` and `run_mcts.py`. The winning first move is the same idea on
-  both boards, but the two scripts should share one list of positions.
-- **`results/minimax_results.csv` is from an earlier run** and does not match the
-  6-ply results in `reports/task2.md`. Rerun `run_minimax.py`, then
-  `compare_results.py`, to refresh `minimax_results.csv` and `comparison.csv`.
+- `results/minimax_results.csv` holds the 6-ply Minimax results reported in
+  `reports/task2.md` (average of 5 runs per position). Moves and scores were
+  re-checked by rerunning `src/minimax.py`, and all 20 moves match.
+- The MCTS results were produced before the positions were moved into
+  `positions.py`; for positions 9 and 16 they used earlier versions of the boards
+  (White king on g3, rook on f2). Both boards have the same winning first move.
 
 ## Future work
 
-- Use one shared list of verified positions for both methods.
 - Compare the methods at matched time budgets.
 - Replace random/material rollouts with a learned evaluation, in the spirit of
   AlphaZero's policy and value networks.

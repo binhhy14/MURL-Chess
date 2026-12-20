@@ -1,0 +1,21 @@
+Position,Name,Key (UCI),Key (SAN),Number of Keys,Shorter Mate,Status
+1,The Immortal Game,f5g7,Nxg7+,1,No,OK
+2,The Evergreen Game,d3f5,Bf5+,1,No,OK
+3,The Game of the Century,g3e2,Ne2+,1,No,OK
+4,Réti's Mate,d3d8,Qd8+,1,No,OK
+5,Loyd's Charles XII Problem,g7g3,Rxg3,1,No,OK
+6,Back-Rank Mate: Queen Sacrifices,d7c8,Qc8+,1,No,OK
+7,Back-Rank Mate: Quiet Knight Move,h3g5,Ng5,1,No,OK
+8,Queen Sacrifice and Knight Support,f7g8,Qxg8+,1,No,OK
+9,Rook Sacrifice: Queen on the Long Diagonal,b8g8,Rxg8+,1,No,OK
+10,Rook Sacrifice: Queen and Knight Mate,e8h8,Rh8+,1,No,OK
+11,Anastasia's Mate,d4d8,Rd8+,1,No,OK
+12,Arabian Mate,f7g7,Rxg7+,1,No,OK
+13,Arabian Mate: Rook Lift,e4f6,Nf6,1,No,OK
+14,Smothered Mate,b5d6,Nd6,1,No,OK
+15,Double-Check Mate,a3a8,Rxa8,1,No,OK
+16,Promotion Mate,f1f7,Rf7,1,No,OK
+17,Double Promotion,d7d8q,d8=Q+,1,No,OK
+18,Under-Promotion to a Rook,g1g7,Rxg7,1,No,OK
+19,Under-Promotion to a Bishop,c4g8,Qg8+,1,No,OK
+20,Under-Promotion to a Knight,c7c8q,c8=Q+,1,No,OK
