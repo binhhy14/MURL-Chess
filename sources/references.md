@@ -19,4 +19,4 @@
 
 ## Documentation
 
-- **python-chess Documentation** — [Documentation](PASTE_LINK)
+- **python-chess Documentation** — [Documentation](https://python-chess.readthedocs.io/)

@@ -1,21 +1,47 @@
-import csv
+"""Combine the Minimax and MCTS results into one comparison table.
 
-minimax_file = "experiments/results/minimax_results.csv"
-mcts_file = "experiments/results/mcts_results.csv"
-output_file = "experiments/results/comparison.csv"
+Reads:
+    results/minimax_results.csv  (one row per position, written by run_minimax.py)
+    results/mcts_results.csv     (one row per run, written by run_mcts.py)
+
+Writes:
+    results/comparison.csv       (one row per position)
+
+MCTS is run several times per position, so its runs are summarized:
+the most common move, the mean time, and how many runs proved a forced mate.
+
+Run from anywhere:
+    python experiments/exp2/compare_results.py
+"""
+
+import csv
+import os
+from collections import Counter, defaultdict
+from statistics import mean
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+RESULTS = os.path.join(ROOT, "results")
+
+minimax_file = os.path.join(RESULTS, "minimax_results.csv")
+mcts_file = os.path.join(RESULTS, "mcts_results.csv")
+output_file = os.path.join(RESULTS, "comparison.csv")
 
 
 with open(minimax_file, newline="", encoding="utf-8") as file:
-    minimax_data = list(csv.DictReader(file))
+    minimax_rows = list(csv.DictReader(file))
 
 with open(mcts_file, newline="", encoding="utf-8") as file:
-    mcts_data = list(csv.DictReader(file))
+    mcts_rows = list(csv.DictReader(file))
+
+
+# Group the MCTS runs by position number.
+mcts_by_position = defaultdict(list)
+for row in mcts_rows:
+    mcts_by_position[int(row["position"])].append(row)
 
 
 with open(output_file, "w", newline="", encoding="utf-8") as file:
-
     writer = csv.writer(file)
-
     writer.writerow([
         "Position",
         "Name",
@@ -24,21 +50,42 @@ with open(output_file, "w", newline="", encoding="utf-8") as file:
         "Minimax Move",
         "Minimax Time (s)",
         "MCTS Move",
-        "MCTS Time (s)"
+        "MCTS Runs",
+        "MCTS Mean Time (s)",
+        "MCTS Runs Proving Mate",
+        "Same Move",
     ])
 
-    for minimax_row, mcts_row in zip(minimax_data, mcts_data):
+    same_moves = 0
+
+    for minimax_row in minimax_rows:
+        position = int(minimax_row["Position"])
+        runs = mcts_by_position.get(position, [])
+
+        if not runs:
+            print(f"Warning: no MCTS runs for position {position}")
+            continue
+
+        mcts_move = Counter(r["move"] for r in runs).most_common(1)[0][0]
+        mcts_time = mean(float(r["time_seconds"]) for r in runs)
+        proven = sum(r["proof_status"] == "PROVEN_MATE" for r in runs)
+        same = minimax_row["Best Move"] == mcts_move
+        same_moves += same
 
         writer.writerow([
-            minimax_row["Position"],
+            position,
             minimax_row["Name"],
             minimax_row["Pieces"],
             minimax_row["Legal Moves"],
             minimax_row["Best Move"],
-            minimax_row["Average Time (s)"],
-            mcts_row["Best Move"],
-            mcts_row["Average Time (s)"]
+            f"{float(minimax_row['Average Time (s)']):.4f}",
+            mcts_move,
+            len(runs),
+            f"{mcts_time:.4f}",
+            proven,
+            "Yes" if same else "No",
         ])
 
 
 print("Comparison results saved to:", output_file)
+print(f"Minimax and MCTS chose the same move on {same_moves}/{len(minimax_rows)} positions")
