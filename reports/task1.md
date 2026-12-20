@@ -1,52 +1,47 @@
-MURL Chess Project
-Minimax and Monte Carlo Tree Search
+# Experiment 1: Search Cost vs. Board Size
 
-Test setup:
-I tested positions with 4, 6, 8, 10, and 12 pieces.
+This experiment timed Minimax and MCTS on simple positions with 4, 6, 8, 10 and
+12 pieces, to see how the size of a position affects search time.
+Code: `experiments/exp1/`.
 
-Minimax:
-- Depth = 3
+## Setup
+
+**Minimax** (`experiments/exp1/minimax.py`)
+
+- Depth 3
 - 5 runs per position
 
-MCTS:
-- 1000 iterations
-- Maximum simulation length = 40 plies
+**MCTS** (`experiments/exp1/mcts.py`)
+
+- 1,000 iterations
+- Maximum simulation length: 40 plies
 - 5 runs per position
 
-Boards:
-4 pieces:
-r5k1/8/8/8/8/8/8/6KR w - - 0 1
+## Positions
 
-6 pieces:
-r5k1/3p4/8/8/8/3P4/8/6KR w - - 0 1
+| Pieces | FEN |
+| --- | --- |
+| 4 | `r5k1/8/8/8/8/8/8/6KR w - - 0 1` |
+| 6 | `r5k1/3p4/8/8/8/3P4/8/6KR w - - 0 1` |
+| 8 | `rn4k1/3p4/8/8/8/3P4/8/1N4KR w - - 0 1` |
+| 10 | `rn4k1/8/2pp4/8/8/2PP4/8/1N4KR w - - 0 1` |
+| 12 | `rn3bk1/8/2pp4/8/8/2PP4/8/1N3BKR w - - 0 1` |
 
-8 pieces:
-rn4k1/3p4/8/8/8/3P4/8/1N4KR w - - 0 1
+## Results
 
-10 pieces:
-rn4k1/8/2pp4/8/8/2PP4/8/1N4KR w - - 0 1
+| Pieces | Legal moves | Minimax time | MCTS time |
+| --- | --- | --- | --- |
+| 4 | 11 | 0.1015 s | 2.6254 s |
+| 6 | 12 | 0.1301 s | 2.8991 s |
+| 8 | 15 | 0.1635 s | 3.0152 s |
+| 10 | 15 | 0.1561 s | 2.9517 s |
+| 12 | 17 | 0.2192 s | 3.1340 s |
 
-12 pieces:
-rn3bk1/8/2pp4/8/8/2PP4/8/1N3BKR w - - 0 1
+## Observations
 
-
-Results:
-
-Pieces   Legal Moves   Minimax Time   MCTS Time
-4        11            0.1015 s       2.6254 s
-6        12            0.1301 s       2.8991 s
-8        15            0.1635 s       3.0152 s
-10       15            0.1561 s       2.9517 s
-12       17            0.2192 s       3.1340 s
-
-Observation:
-The execution time generally increased when the positions had more legal moves.
-This suggests that positions with fewer possible moves and smaller search trees
-are more practical for these implementations.
-
-The number of pieces is useful for testing, but it does not fully determine the
-difficulty of a position because the number of legal moves and branches also matters.
-
-Note:
-The Minimax and MCTS times are not a direct speed comparison because they use
-different search settings.
+- Execution time generally increased with the number of legal moves. Positions
+  with fewer legal moves have smaller search trees and are faster to search.
+- The number of pieces alone does not determine difficulty: the 8- and
+  10-piece positions both had 15 legal moves and took about the same time.
+- The Minimax and MCTS times are not a direct speed comparison, because the two
+  methods use different search settings.

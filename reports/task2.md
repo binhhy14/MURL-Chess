@@ -1,3 +1,5 @@
+# Experiment 2: Minimax vs. MCTS on 20 Mate-in-Three Positions
+
 ### Table 1. Minimax and MCTS Results for the 20 Chess Positions
 
 The table below compares the Minimax and MCTS results for the 20 chess positions.
@@ -10,6 +12,7 @@ MCTS was also tested at depth 3 (6 plies) with up to
 average execution time was calculated across the three runs.
 
 
+```text
 Position   Pieces   Legal Moves   Minimax Move   Minimax Time (s)   MCTS Move   MCTS Time (s)
 ------------------------------------------------------------------------------------------------
    1         25         40           f5g7           29.5918           f5g7        238.7205
@@ -32,3 +35,14 @@ Position   Pieces   Legal Moves   Minimax Move   Minimax Time (s)   MCTS Move   
   18          6          3           g1g7            2.6577           g1g7          8.6877
   19          6         38           c4g8            3.4352           c4g8         56.9775
   20          7         24           c7c8q          13.7978           c7c8q        82.8459
+```
+
+Notes:
+
+- Every Minimax move above is the verified key (20/20). MCTS matched the key on
+  14/20 positions and missed positions 5, 7, 11, 13, 14 and 15.
+- Mean time per position: Minimax 14.1 s, MCTS 127.2 s.
+- The MCTS run of position 16 used an earlier board with the rook on f2, so its
+  move is written f2f7; it is the same key, Rf7.
+- Keys were checked with `experiments/exp2/verify_positions.py`
+  (`results/verified_keys.csv`).

@@ -69,15 +69,36 @@ So RL and neural networks are related, but they are not the same thing.
 - Reinforcement learning = learning strategy
 - Neural network = model that can represent what the agent learns
 
-## Current Status
+## How the Starter Program Uses RL
 
-I am currently learning the basic RL concepts and examining the professor-provided Python starter program.
+The professor-provided starter program (`src/Chess_AI_Python.py`) trains a
+chess agent by **self-play**:
 
-## Questions
+| RL part | In the starter program |
+| --- | --- |
+| State | The board as an 8 × 8 × 12 tensor, seen from the side to move |
+| Action | A legal chess move |
+| Reward | The game result (+1 win, −1 loss, 0 draw), applied to every move of the game once it ends |
+| Policy | ε-greedy: a random legal move with probability ε, otherwise the move whose resulting position the network rates best |
+| Learning | After each game, the network is updated toward a target: the reward minus γ times the opponent's next value (γ = 0.99), with mean squared error loss and the Adam optimizer |
 
-- How does the starter program represent the chess board?
-- What is the state?
-- What is the action?
-- What is the reward?
-- Where is the neural network used?
-- How does the program update what it has learned?
+ε starts at 1.0 (all random moves) and decays by a factor of 0.995 after each
+update, down to 0.1, so the agent explores early and relies more on what it has
+learned later.
+
+## Where the Neural Network Is Used
+
+The network (`ChessEvaluationNet`) estimates the value of a position. The agent
+uses it in two places:
+
+1. **Choosing moves:** it tries each legal move, evaluates the resulting
+   position, and picks the best one.
+2. **Learning:** it adjusts the network so its values move closer to the game
+   results.
+
+## Next Steps
+
+- Train for more episodes and track how the win rate against a random player
+  changes.
+- Use the trained value network inside Minimax or MCTS and compare it with the
+  material evaluation on the 20 mate-in-three positions.

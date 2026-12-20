@@ -19,11 +19,13 @@ The algorithm assumes:
 
 ## Depth
 
-In my implementation, depth counts individual moves (plies).
+The project defines depth by full moves:
 
-- Depth 1 = one move
-- Depth 2 = two moves
-- Depth 3 = three moves
+- Depth 1 = 1 White move + 1 Black move = 2 plies
+- Depth 3 = 3 White moves + 3 Black moves = 6 plies
+
+A mate in three takes at most 5 plies (White, Black, White, Black, White#),
+so a 6-ply search is deep enough to see every mate-in-three line.
 
 ## Board Evaluation
 
@@ -49,52 +51,44 @@ The main implementation is in:
 
 ## Experiment
 
-Minimax was tested on the 20 chess positions provided for the MURL project.
+Minimax was tested on the 20 mate-in-three positions in `positions.py`.
 
-The current experiment uses:
+Final experiment:
 
-- Depth = 3
+- Depth 3 (6 plies)
+- Alpha-beta pruning
 - 5 runs per position
 
-The experiment recorded:
+The experiment recorded the best move, the execution time, the number of legal
+moves and the number of pieces.
 
-- Best move
-- Execution time
-- Number of legal moves
-- Number of pieces
+## Results
+
+- Minimax found the verified winning first move in **20 / 20** positions.
+- Mean time: **14.1 s** per position (from 1.2 s on position 13 to 44.8 s on
+  position 2).
+- Full table: `reports/task2.md` and `results/comparison.csv`.
 
 ## Observations
 
-### Does Depth 3 Find the Intended Checkmate?
+### Why depth matters
 
-The current Minimax implementation does not reliably find the intended
-mate-in-three solutions.
+An earlier version counted depth as single moves (3 plies) and had no
+alpha-beta pruning. It could not see the final mating move of a mate in three,
+so it often chose a move that only won material.
 
-This is because the current implementation uses a material-based
-evaluation function and searches only to depth 3.
+After switching to 6 plies, every mating line fits inside the search, and the
+checkmate score (±10,000) outweighs any material gain. This is why Minimax
+found all 20 keys.
 
-The depth also counts individual moves (plies), so depth 3 does not
-represent three moves by one side.
+### Execution time
 
-### Execution Time and Number of Pieces
+Time depends more on the number of legal moves (the branching factor) than on
+the number of pieces. Position 2 had 31 legal moves and took 44.8 s, while
+position 18 had only 3 legal moves and took 2.7 s.
 
-The execution time generally increased when positions had more pieces
-and more legal moves.
+### Alpha-beta pruning
 
-However, the number of pieces alone did not determine the execution
-time. The number of legal moves also affected how many positions the
-algorithm had to search.
-
-For example, Position 4 had 27 pieces and 43 legal moves and took
-approximately 2.97 seconds on average, while Position 18 had 6 pieces
-and only 3 legal moves and took approximately 0.02 seconds.
-
-### Alpha-Beta Pruning
-
-Alpha-beta pruning was not implemented in the current version.
-
-It could improve Minimax by avoiding branches that cannot affect the
-final decision.
-
-A future experiment could compare Minimax with and without alpha-beta
-pruning and measure the difference in execution time.
+Alpha-beta pruning skips branches that cannot change the final decision. It
+gives the same move as plain Minimax but searches far fewer positions, which
+is what makes a 6-ply search practical in Python.

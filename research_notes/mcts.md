@@ -22,8 +22,9 @@ A new child node is created from an unexplored legal move.
 
 ## Simulation
 
-The algorithm plays random moves until the simulation reaches the
-maximum depth or the game ends.
+The algorithm plays moves from the new node until the simulation reaches the
+maximum depth or the game ends. My final version uses tactical rollouts that
+prefer checks and captures instead of purely random moves.
 
 ## Backpropagation
 
@@ -41,52 +42,60 @@ UCB balances:
 - Exploitation: choose moves that performed well.
 - Exploration: try moves that have been explored less.
 
+My implementation uses UCT with exploration constant 1.414 (about √2).
+
 ## Implementation
 
-The main implementation is in:
+The main implementation is in `src/mcts.py`. Besides the four steps above, it:
 
-`src/mcts.py`
+- tries to **prove** a forced mate inside the tree (`prove_mate`),
+- extracts the mating line (`extract_mate_line`), and
+- checks that line independently (`verify_mate_line`).
+
+`test_p6.py` prints the search tree and the proof for position 6.
 
 ## Experiment
 
-MCTS was tested on the same 20 positions used for Minimax.
+MCTS was tested on the same 20 positions as Minimax (`positions.py`).
 
-Current experiment:
+Final experiment:
 
-- Depth = 3
-- 1,000 iterations
-- 5 runs per position
+- Depth 3 (6 plies)
+- Batches of 1,000 iterations, up to 10,000 iterations per run
+- Stops early once a forced mate is proven
+- 3 runs per position, with different random seeds
 
-Execution time and selected moves were recorded.
+## Results
+
+- MCTS found the verified winning first move in **14 / 20** positions.
+- It proved a forced mate (`PROVEN_MATE`) in 13 positions.
+- Mean time: **127.2 s** per position, compared with 14.1 s for Minimax.
+- All 3 runs chose the same move on every position.
+- Full table: `reports/task2.md` and `results/comparison.csv`.
 
 ## Observations
 
 ### MCTS vs. Minimax
 
-MCTS was generally faster than Minimax in the current experiment.
+On these puzzles Minimax was both faster and more accurate. A mate in three is
+a short, exact problem: one quiet move can decide the game, and Minimax checks
+every reply. MCTS estimates values from samples, so it can spend most of its
+visits on a natural-looking move (such as a capture) and miss the key.
 
-The average execution time across the 20 positions was approximately:
+### Where MCTS failed
 
-- Minimax: 0.92 seconds per position
-- MCTS: 0.24 seconds per position
+MCTS missed positions 5, 7, 11, 13, 14 and 15. In these puzzles the key is a
+quiet move or a sacrifice, which random or tactical rollouts rarely play
+correctly within the iteration budget.
 
-However, faster execution does not necessarily mean that MCTS
-performed better.
+### Earlier experiment
 
-The two methods selected the same move in 5 out of the 20 positions.
+An earlier version used 1,000 iterations with random rollouts and 5 runs per
+position. It was faster (about 0.24 s per position) but agreed with Minimax on
+only 5 of the 20 positions. Increasing the budget to 10,000 iterations and
+adding mate proof raised accuracy to 14 / 20, at a much higher time cost.
 
-### Number of Simulations
+### Future work
 
-The current experiment uses 1,000 iterations for each position.
-
-Increasing the number of iterations would give MCTS more opportunities
-to explore different moves, but it would also increase execution time.
-
-### Increasing the Number of Iterations
-
-The current experiment only uses 1,000 iterations, so it is not enough
-to determine how increasing the number of iterations affects move
-selection.
-
-A future experiment could compare different numbers of iterations,
-such as 100, 500, 1,000, and 5,000.
+Compare both methods at the same time budget, and replace rollouts with a
+learned evaluation, as AlphaZero does.

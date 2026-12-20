@@ -1,7 +1,7 @@
 # MURL Chess: Minimax vs. Monte Carlo Tree Search
 
 Research code for the **Machine Learning, Chess and Mathematics** project at the
-UIC Mathematical Undergraduate Research Lab ([MURL](https://murl.uic.edu/)), Fall 2026.
+UIC MSCS Undergraduate Research Laboratory ([MURL](https://murl.uic.edu/)), Fall 2026.
 
 This repository compares two game-tree search algorithms on 20 mate-in-three chess
 positions:
@@ -9,11 +9,21 @@ positions:
 - **Minimax with alpha-beta pruning** (`src/minimax.py`)
 - **Monte Carlo tree search (MCTS)** with UCT selection and forced-mate proof (`src/mcts.py`)
 
-It also contains notes on neural networks and reinforcement learning, and a small
-PyTorch starter (`src/Chess_AI_Python.py`) for future work on learned evaluation.
+It also contains notes on neural networks and reinforcement learning, and the
+professor-provided PyTorch starter program (`src/Chess_AI_Python.py`) for future
+work on a learned evaluation.
 
-My results were included as the "Binh Tran: Separate Benchmark" on the
-team's MURL research poster, *Machine Learning, Chess and Mathematics* (Fall 2026).
+## Research poster
+
+My results appear as the "Binh Tran: Separate Benchmark" on the team's MURL
+poster, *Machine Learning, Chess and Mathematics* (Fall 2026), by Akbar Aman,
+La Min Aung, Hari Dokku, Yohan Edapparambil, Nisarg Kansagra, Pratham Kembhavi,
+David Mendoza, Revanth Pandeti, Krisha Patel and Binh Tran.
+
+[![MURL research poster](poster/MURL_Chess_Poster_Fall2026.png)](poster/MURL_Chess_Poster_Fall2026.pdf)
+
+[Open the full poster (PDF)](poster/MURL_Chess_Poster_Fall2026.pdf). The team's
+shared code archive is [ak23bar/murl-chess](https://github.com/ak23bar/murl-chess).
 
 ## Key results
 
@@ -106,10 +116,11 @@ only `chess` and `numpy`.
 ```text
 murl-chess/
 ├── positions.py              # The 20 shared mate-in-three positions
+├── poster/                   # MURL research poster (PDF and preview image)
 ├── src/
 │   ├── minimax.py            # Minimax with alpha-beta pruning
 │   ├── mcts.py               # MCTS with mate proof and line verification
-│   └── Chess_AI_Python.py    # PyTorch starter for a learned evaluator
+│   └── Chess_AI_Python.py    # Professor-provided PyTorch starter (self-play RL)
 ├── experiments/
 │   ├── exp1/                 # Experiment 1: 4- to 12-piece boards
 │   └── exp2/                 # Experiment 2: 20 mate-in-three positions
@@ -144,6 +155,7 @@ murl-chess/
 
 ## Acknowledgments
 
-Chess positions and reinforcement learning materials were provided by
-Prof. Evangelos Kobotis and Prof. Drew Shulman as part of MURL.
+Chess positions, the reinforcement learning materials and the starter program
+`src/Chess_AI_Python.py` were provided by Prof. Evangelos Kobotis and
+Prof. Drew Shulman as part of MURL.
 See [`sources/references.md`](sources/references.md) for references.
